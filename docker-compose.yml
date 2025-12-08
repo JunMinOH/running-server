@@ -1,0 +1,51 @@
+version: "3.9"
+
+services:
+  api:
+    build: .
+    container_name: running-api
+    restart: unless-stopped
+    ports:
+      - "4000:4000"
+    environment:
+      # Node 서버용 환경변수 (MySQL)
+      DB_HOST: mariadb
+      DB_PORT: 3306
+      DB_USER: appuser
+      DB_PASSWORD: app_pass
+      DB_NAME: running_app
+      # MongoDB
+      MONGO_URL: mongodb://mongodb:27017/running_app
+      # Node 서버 포트
+      PORT: 4000
+    depends_on:
+      - mariadb
+      - mongodb
+
+  mariadb:
+    image: mariadb:11
+    container_name: running-mariadb
+    restart: unless-stopped
+    ports:
+      - "3306:3306"
+    environment:
+      MYSQL_ROOT_PASSWORD: root_pass
+      MYSQL_DATABASE: running_app
+      MYSQL_USER: appuser
+      MYSQL_PASSWORD: app_pass
+    volumes:
+      - mariadb-data:/var/lib/mysql
+      - ./db-init/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+
+  mongodb:
+    image: mongo:7
+    container_name: running-mongodb
+    restart: unless-stopped
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongodb-data:/data/db
+
+volumes:
+  mariadb-data:
+  mongodb-data:

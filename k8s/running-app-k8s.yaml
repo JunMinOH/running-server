@@ -1,0 +1,206 @@
+# ----------------------------------------
+# Namespace
+# ----------------------------------------
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: running-app
+
+---
+# ----------------------------------------
+# MariaDB: PVC (데이터 유지용)
+# ----------------------------------------
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: mariadb-pvc
+  namespace: running-app
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi
+
+---
+# ----------------------------------------
+# MongoDB: PVC
+# ----------------------------------------
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: mongodb-pvc
+  namespace: running-app
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi
+
+---
+# ----------------------------------------
+# MariaDB Deployment
+# ----------------------------------------
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mariadb-deployment
+  namespace: running-app
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: mariadb
+  template:
+    metadata:
+      labels:
+        app: mariadb
+    spec:
+      containers:
+        - name: mariadb
+          image: mariadb:11
+          ports:
+            - containerPort: 3306
+          env:
+            - name: MYSQL_ROOT_PASSWORD
+              value: "root_pass"
+            - name: MYSQL_DATABASE
+              value: "running_app"
+            - name: MYSQL_USER
+              value: "appuser"
+            - name: MYSQL_PASSWORD
+              value: "app_pass"
+          volumeMounts:
+            - name: mariadb-storage
+              mountPath: /var/lib/mysql
+      volumes:
+        - name: mariadb-storage
+          persistentVolumeClaim:
+            claimName: mariadb-pvc
+
+---
+# MariaDB Service (ClusterIP)
+apiVersion: v1
+kind: Service
+metadata:
+  name: mariadb
+  namespace: running-app
+spec:
+  selector:
+    app: mariadb
+  ports:
+    - name: mysql
+      port: 3306
+      targetPort: 3306
+  type: ClusterIP
+
+---
+# ----------------------------------------
+# MongoDB Deployment
+# ----------------------------------------
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mongodb-deployment
+  namespace: running-app
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: mongodb
+  template:
+    metadata:
+      labels:
+        app: mongodb
+    spec:
+      containers:
+        - name: mongodb
+          image: mongo:7
+          ports:
+            - containerPort: 27017
+          volumeMounts:
+            - name: mongodb-storage
+              mountPath: /data/db
+      volumes:
+        - name: mongodb-storage
+          persistentVolumeClaim:
+            claimName: mongodb-pvc
+
+---
+# MongoDB Service (ClusterIP)
+apiVersion: v1
+kind: Service
+metadata:
+  name: mongodb
+  namespace: running-app
+spec:
+  selector:
+    app: mongodb
+  ports:
+    - name: mongo
+      port: 27017
+      targetPort: 27017
+  type: ClusterIP
+
+---
+# ----------------------------------------
+# Node.js API Deployment
+# ----------------------------------------
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: running-api-deployment
+  namespace: running-app
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: running-api
+  template:
+    metadata:
+      labels:
+        app: running-api
+    spec:
+      containers:
+        - name: running-api
+          # 실제 배포할 땐 Docker Hub에 올린 이미지 태그로 바꾸면 됨
+          image: running-server-api:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 4000
+          env:
+            # MariaDB 연결 정보 (docker-compose와 동일)
+            - name: DB_HOST
+              value: "mariadb"
+            - name: DB_PORT
+              value: "3306"
+            - name: DB_USER
+              value: "appuser"
+            - name: DB_PASSWORD
+              value: "app_pass"
+            - name: DB_NAME
+              value: "running_app"
+            # MongoDB 연결 정보
+            - name: MONGO_URL
+              value: "mongodb://mongodb:27017/running_app"
+            # Node 서버 포트
+            - name: PORT
+              value: "4000"
+
+---
+# Node.js API Service (외부에서 접속 가능하게 NodePort)
+apiVersion: v1
+kind: Service
+metadata:
+  name: running-api-service
+  namespace: running-app
+spec:
+  selector:
+    app: running-api
+  ports:
+    - name: http
+      port: 4000
+      targetPort: 4000
+      nodePort: 30080
+  type: NodePort
